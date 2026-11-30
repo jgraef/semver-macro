@@ -7,22 +7,25 @@
 //! # Example
 //!
 //! ```
-//! use semver::Version;
-//! use semver_macro::{version, env_version};
+//! use semver::{Version, VersionReq};
+//! use semver_macro::{version, env_version, version_req};
 //!
 //! // parse from string literal
 //! const FROM_LITERAL: Version = version!("0.1.0");
 //!
 //! // parse from environment variable
 //! const FROM_ENV: Version = env_version!("CARGO_PKG_VERSION");
+//!
+//! // test with VersionReq
+//! let REQ: VersionReq = version_req!(">0.0.5, <1.0.0");
+//! assert!(REQ.matches(&FROM_LITERAL));
 //! ```
 
 use proc_macro::TokenStream;
-use proc_macro2::Span;
 use proc_macro_error::{abort, proc_macro_error};
-use quote::quote_spanned;
-use semver::Version;
 use syn::{parse_macro_input, LitStr};
+
+mod helper;
 
 /// Macro that parses a [`semver::Version`] from string and outputs it as a
 /// constant expression.
@@ -41,7 +44,7 @@ pub fn version(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as LitStr);
     let span = input.span();
 
-    parse_and_emit(&input.value(), span)
+    helper::version::parse_and_emit(&input.value(), span)
 }
 
 /// Macro that parses a [`semver::Version`] from an environment variable and
@@ -63,36 +66,25 @@ pub fn env_version(input: proc_macro::TokenStream) -> TokenStream {
 
     let input = std::env::var(input.value()).unwrap_or_else(|e| abort!(span, "{}", e));
 
-    parse_and_emit(&input, span)
+    helper::version::parse_and_emit(&input, span)
 }
 
-fn parse_and_emit(input: &str, span: Span) -> TokenStream {
-    let version: Version = input.parse().unwrap_or_else(|e| abort!(span, "{}", e));
+/// Macro that parses a [`semver::VersionReq`] from string at build time
+///
+/// # Example
+///
+/// ```
+/// use semver::{Version, VersionReq};
+/// use semver_macro::version_req;
+///
+/// let MY_VERSION_REQ: VersionReq = version_req!("^1.0.0");
+/// assert!(MY_VERSION_REQ.matches(&Version::new(1,1,0)));
+/// ```
+#[proc_macro_error]
+#[proc_macro]
+pub fn version_req(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let input = parse_macro_input!(input as LitStr);
+    let span = input.span();
 
-    if !version.pre.is_empty() {
-        abort!(span, "Version can't have a pre-release identifier.");
-    }
-    if !version.build.is_empty() {
-        abort!(span, "Version can't have a build metadata identifier.");
-    }
-
-    emit(&version, span)
-}
-
-fn emit(version: &Version, span: Span) -> TokenStream {
-    let major = version.major;
-    let minor = version.minor;
-    let patch = version.patch;
-
-    quote_spanned! {
-        span =>
-        ::semver::Version {
-            major: #major,
-            minor: #minor,
-            patch: #patch,
-            pre: ::semver::Prerelease::EMPTY,
-            build: ::semver::BuildMetadata::EMPTY,
-        }
-    }
-    .into()
+    helper::version_req::parse_and_emit(&input.value(), span)
 }
